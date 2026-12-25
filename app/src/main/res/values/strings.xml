@@ -1,0 +1,85 @@
+<resources>
+    <string name="app_name">Bro</string>
+    <string name="notification_listener_label">Bro Message Reader</string>
+    <string name="service_channel_name">Bro Voice Assistant</string>
+    <string name="service_channel_desc">Keeps Bro listening for Hey Bro in the background</string>
+    <string name="service_notif_title">Bro active hai</string>
+    <string name="service_notif_listening">Say \"Hey Bro\" anytime — Hindi, Bhojpuri ya English</string>
+    <string name="service_notif_paused">Background listening paused</string>
+    <string name="service_action_stop">Stop</string>
+    <string name="service_action_talk">Talk</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Bro</string>
+    <string name="nav_history">Log</string>
+    <string name="nav_setup">Setup</string>
+
+    <!-- Home -->
+    <string name="brand_subtitle">हिन्दी • भोजपुरी • English</string>
+    <string name="status_locked">LOCKED</string>
+    <string name="status_unlocked">UNLOCKED</string>
+    <string name="status_offline">OFFLINE</string>
+    <string name="status_online">ONLINE</string>
+    <string name="status_test_lock">SIM LOCK</string>
+    <string name="power_on_title">Bro ON Hai</string>
+    <string name="power_on_subtitle">\"Hey Bro\" बोलो या orb पर टैप करो</string>
+    <string name="power_off_title">Bro OFF Hai</string>
+    <string name="power_off_subtitle">बैकग्राउंड में सुनने के लिए चालू करो</string>
+    <string name="state_idle">तैयार हूँ भाई</string>
+    <string name="state_wake_listening">\"Hey Bro\" सुन रहा हूँ…</string>
+    <string name="state_command_listening">बोलो भाई, सुन रहा हूँ…</string>
+    <string name="state_thinking">सोच रहा हूँ…</string>
+    <string name="state_speaking">बोल रहा हूँ…</string>
+    <string name="state_error">दिक्कत आ गई</string>
+    <string name="input_placeholder">कुछ बोलो या टाइप करो…</string>
+    <string name="cd_voice_orb">Voice orb. Tap to speak to Bro</string>
+    <string name="cd_send_message">Send command</string>
+    <string name="cd_stop_speaking">Stop speaking</string>
+    <string name="cd_ambient_bg">Ambient aurora backdrop</string>
+    <string name="cd_power_toggle">Toggle Bro background assistant</string>
+    <string name="cd_lock_status">Phone lock status</string>
+    <string name="quick_try_label">Quick Try</string>
+    <string name="last_action_label">Last Action</string>
+
+    <!-- History -->
+    <string name="history_title">Activity Log</string>
+    <string name="history_subtitle">Conversations &amp; phone actions</string>
+    <string name="history_clear">Clear</string>
+    <string name="history_empty_title">अभी कोई बात नहीं हुई</string>
+    <string name="history_empty_desc">\"Hey Bro\" बोलो या नीचे से कोई कमांड भेजो — सब यहाँ दिखेगा।</string>
+    <string name="cd_clear_history">Clear conversation history</string>
+
+    <!-- Setup -->
+    <string name="setup_title">Setup &amp; Voice</string>
+    <string name="setup_subtitle">Permissions, lock guard &amp; speech</string>
+    <string name="section_permissions">Permissions</string>
+    <string name="section_preferences">Voice &amp; Security</string>
+    <string name="section_wake_phrases">Wake Words</string>
+    <string name="perm_mic_title">Microphone</string>
+    <string name="perm_mic_desc">\"Hey Bro\" सुनने और आपकी बात समझने के लिए</string>
+    <string name="perm_notif_title">Background Notification</string>
+    <string name="perm_notif_desc">फ़ोन लॉक होने पर भी Bro को चालू रखने के लिए</string>
+    <string name="perm_call_title">Phone Calls</string>
+    <string name="perm_call_desc">सीधे बोलकर कॉल लगाने के लिए</string>
+    <string name="perm_contacts_title">Contacts</string>
+    <string name="perm_contacts_desc">नाम से नंबर ढूँढकर कॉल लगाने के लिए</string>
+    <string name="perm_listener_title">WhatsApp &amp; Message Reader</string>
+    <string name="perm_listener_desc">नए मैसेज पढ़कर सुनाने और रिप्लाई करने के लिए</string>
+    <string name="perm_network_title">Internet Connection</string>
+    <string name="perm_network_desc">Gemini AI से तेज़ जवाब पाने के लिए</string>
+    <string name="badge_ready">Ready</string>
+    <string name="badge_needed">Needed</string>
+    <string name="badge_online">Online</string>
+    <string name="badge_offline">Offline</string>
+    <string name="btn_allow">Allow</string>
+    <string name="btn_open_settings">Open</string>
+    <string name="pref_tts_title">Voice Reply (TTS)</string>
+    <string name="pref_tts_desc">Bro हर जवाब बोलकर सुनाएगा</string>
+    <string name="pref_natural_voice_title">Natural AI Voice (Gemini)</string>
+    <string name="pref_natural_voice_desc">इंसानी जैसी साफ आवाज़ — किसी ElevenLabs API की ज़रूरत नहीं</string>
+    <string name="pref_voice_style_title">Voice Persona</string>
+    <string name="pref_speed_title">Speech Speed (Fallback TTS)</string>
+    <string name="pref_lang_title">Response Language</string>
+    <string name="pref_sim_lock_title">Simulate Lock Screen Guard</string>
+    <string name="pref_sim_lock_desc">असली लॉक के बिना लॉक-स्क्रीन सुरक्षा नियम टेस्ट करें</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "Bro",
+  "description": "Fast, friendly voice AI assistant supporting Hindi, English, and Bhojpuri with wake word detection, lock screen safety, and phone actions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
