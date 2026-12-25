@@ -33,7 +33,6 @@ jobs:
             echo "sdkmanager not found under $SDK_ROOT"
             exit 1
           fi
-          echo "Using sdkmanager: $SDKMGR"
           yes | "$SDKMGR" --licenses > /dev/null || true
           "$SDKMGR" "platform-tools" "build-tools;36.0.0" || true
           "$SDKMGR" "platforms;android-37.0" || "$SDKMGR" "platforms;android-37" || "$SDKMGR" "platforms;android-36"
@@ -66,9 +65,31 @@ jobs:
             gradle :app:assembleDebug --no-daemon --stacktrace
           fi
 
+      - name: Align and sign APK with v1, v2, and v3 schemes
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS="$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n1)"
+          echo "Using build-tools: $BUILD_TOOLS"
+          IN_APK="app/build/outputs/apk/debug/app-debug.apk"
+          ALIGNED_APK="app/build/outputs/apk/debug/app-debug-aligned.apk"
+          FINAL_APK="app/build/outputs/apk/debug/Bro-installable.apk"
+          "$BUILD_TOOLS/zipalign" -f -p -P 16 4 "$IN_APK" "$ALIGNED_APK" || "$BUILD_TOOLS/zipalign" -f -p 4 "$IN_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$FINAL_APK" \
+            "$ALIGNED_APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$FINAL_APK"
+          "$BUILD_TOOLS/aapt2" dump badging "$FINAL_APK" | head -n 10
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Bro-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/Bro-installable.apk
           if-no-files-found: error
