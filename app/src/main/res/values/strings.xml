@@ -82,4 +82,13 @@
     <string name="pref_lang_title">Response Language</string>
     <string name="pref_sim_lock_title">Simulate Lock Screen Guard</string>
     <string name="pref_sim_lock_desc">असली लॉक के बिना लॉक-स्क्रीन सुरक्षा नियम टेस्ट करें</string>
+    <string name="pref_handsfree_title">Hands-Free Auto Listen</string>
+    <string name="pref_handsfree_desc">चुपचाप आवाज़ सुनता है (माइक बार-बार ON/OFF नहीं होगा)। बंद करने पर सिर्फ Mic टैप से सुनेगा।</string>
+    <string name="mode_handsfree_chip">Auto Listen ON</string>
+    <string name="mode_tap_chip">Tap-to-Talk</string>
+    <string name="perm_listener_restricted_tip">अगर बटन बंद/ग्रे है (Android 13+/HyperOS): 1) नीचे App Info खोलें → 2) ऊपर ⋮ या नीचे Allow restricted settings दबाकर PIN डालें → 3) फिर Notification Access में Bro Message Reader ON करें।</string>
+    <string name="btn_app_info">App Info</string>
+    <string name="btn_notif_access">Notif Access</string>
+    <string name="perm_bg_title">Background Pop-up &amp; Battery</string>
+    <string name="perm_bg_desc">Xiaomi/HyperOS में कॉल और YouTube बैकग्राउंड से खोलने के लिए Display pop-up ON करें</string>
 </resources>

@@ -70,7 +70,8 @@ data class BroPreferencesState(
     val geminiVoiceName: String = "Puck",
     val speechRate: Float = 1.05f,
     val languageMode: BroLanguage = BroLanguage.AUTO,
-    val simulateLockGuard: Boolean = false
+    val simulateLockGuard: Boolean = false,
+    val handsFreeWakeEnabled: Boolean = true
 )
 
 @Immutable

@@ -32,12 +32,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
@@ -94,8 +96,10 @@ private val QUICK_PROMPTS = listOf(
 @Composable
 fun HomeScreen(
     runtime: BroRuntimeState,
+    handsFreeEnabled: Boolean,
     simulatedLock: Boolean,
     onToggleService: (Boolean) -> Unit,
+    onToggleHandsFree: (Boolean) -> Unit,
     onOrbClick: () -> Unit,
     onSendText: (String) -> Unit,
     onOpenSetup: () -> Unit,
@@ -445,15 +449,36 @@ fun HomeScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Quick Try Multilingual Prompt Chips
+                // Quick Hands-Free / Tap-to-Talk Toggle + Try Prompts
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    StatusChip(
+                        icon = if (handsFreeEnabled) Icons.Rounded.Hearing else Icons.Rounded.TouchApp,
+                        label = if (handsFreeEnabled) {
+                            stringResource(R.string.mode_handsfree_chip)
+                        } else {
+                            stringResource(R.string.mode_tap_chip)
+                        },
+                        tint = if (handsFreeEnabled) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        container = if (handsFreeEnabled) {
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f)
+                        },
+                        onClick = { onToggleHandsFree(!handsFreeEnabled) },
+                        testTag = "handsfree_mode_chip"
+                    )
                     QUICK_PROMPTS.forEach { item ->
                         Surface(
                             shape = CircleShape,

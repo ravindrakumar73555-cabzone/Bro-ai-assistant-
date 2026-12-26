@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.Mic
@@ -37,6 +39,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -66,9 +69,12 @@ fun SetupScreen(
     onRequestCall: () -> Unit,
     onRequestContacts: () -> Unit,
     onOpenNotificationListener: () -> Unit,
+    onOpenAppInfo: () -> Unit,
+    onOpenBackgroundPermissions: () -> Unit,
     onOpenNetworkSettings: () -> Unit,
     onToggleTts: (Boolean) -> Unit,
     onToggleNaturalVoice: (Boolean) -> Unit,
+    onToggleHandsFree: (Boolean) -> Unit,
     onSelectGeminiVoice: (String) -> Unit,
     onSpeechRateChange: (Float) -> Unit,
     onSelectLanguage: (BroLanguage) -> Unit,
@@ -116,14 +122,10 @@ fun SetupScreen(
             onAction = onRequestPostNotif,
             testTag = "perm_notif_button"
         )
-        PermissionRowCard(
-            icon = Icons.Rounded.MarkChatUnread,
-            title = stringResource(R.string.perm_listener_title),
-            desc = stringResource(R.string.perm_listener_desc),
+        NotificationListenerSetupCard(
             granted = permissions.hasNotificationListener,
-            actionLabel = stringResource(R.string.btn_open_settings),
-            onAction = onOpenNotificationListener,
-            testTag = "perm_listener_button"
+            onOpenAppInfo = onOpenAppInfo,
+            onOpenNotificationListener = onOpenNotificationListener
         )
         PermissionRowCard(
             icon = Icons.Rounded.Call,
@@ -144,6 +146,15 @@ fun SetupScreen(
             testTag = "perm_contacts_button"
         )
         PermissionRowCard(
+            icon = Icons.Rounded.Layers,
+            title = stringResource(R.string.perm_bg_title),
+            desc = stringResource(R.string.perm_bg_desc),
+            granted = false,
+            actionLabel = stringResource(R.string.btn_open_settings),
+            onAction = onOpenBackgroundPermissions,
+            testTag = "perm_bg_popup_button"
+        )
+        PermissionRowCard(
             icon = Icons.Rounded.Wifi,
             title = stringResource(R.string.perm_network_title),
             desc = stringResource(R.string.perm_network_desc),
@@ -155,6 +166,56 @@ fun SetupScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
         SectionHeader(stringResource(R.string.section_preferences))
+
+        // Hands-Free Auto Listen (silent AudioRecord VAD) vs Tap-to-Talk
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Hearing,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column {
+                        Text(
+                            text = stringResource(R.string.pref_handsfree_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.pref_handsfree_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Switch(
+                    checked = preferences.handsFreeWakeEnabled,
+                    onCheckedChange = onToggleHandsFree,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier.testTag("handsfree_toggle_switch")
+                )
+            }
+        }
 
         // Language Mirroring Mode
         Surface(
@@ -441,6 +502,142 @@ private fun SectionHeader(title: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 4.dp)
     )
+}
+
+@Composable
+private fun NotificationListenerSetupCard(
+    granted: Boolean,
+    onOpenAppInfo: () -> Unit,
+    onOpenNotificationListener: () -> Unit
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            1.dp,
+            if (granted) {
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)
+            } else {
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+            }
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (granted) MaterialTheme.colorScheme.tertiaryContainer
+                            else MaterialTheme.colorScheme.secondaryContainer
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MarkChatUnread,
+                        contentDescription = null,
+                        tint = if (granted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.perm_listener_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.perm_listener_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (granted) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = stringResource(R.string.badge_ready),
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+
+            if (!granted) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.perm_listener_restricted_tip),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenAppInfo,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("perm_listener_app_info_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.btn_app_info),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    Button(
+                        onClick = onOpenNotificationListener,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("perm_listener_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.btn_notif_access),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

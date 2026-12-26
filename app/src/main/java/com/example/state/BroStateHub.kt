@@ -1,12 +1,16 @@
 package com.example.state
 
+import android.content.Intent
 import com.example.data.ActionBadge
 import com.example.data.BroMode
 import com.example.data.BroRuntimeState
 import com.example.data.CapturedNotification
 import com.example.data.ChatMessage
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.UUID
@@ -30,6 +34,17 @@ object BroStateHub {
 
     private val _simulatedLockEnabled = MutableStateFlow(false)
     val simulatedLockEnabled: StateFlow<Boolean> = _simulatedLockEnabled.asStateFlow()
+
+    private val _launchEvents = MutableSharedFlow<Intent>(extraBufferCapacity = 4)
+    val launchEvents: SharedFlow<Intent> = _launchEvents.asSharedFlow()
+
+    @Volatile
+    var isAppForeground: Boolean = false
+
+    fun emitLaunchIfForeground(intent: Intent): Boolean {
+        if (!isAppForeground) return false
+        return _launchEvents.tryEmit(intent)
+    }
 
     fun setSimulatedLockEnabled(enabled: Boolean) {
         _simulatedLockEnabled.value = enabled

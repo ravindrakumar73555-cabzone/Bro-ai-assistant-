@@ -124,6 +124,43 @@ class BroViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { preferences.setSimulateLockGuard(enabled) }
     }
 
+    fun setHandsFreeWakeEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setHandsFreeWakeEnabled(enabled) }
+    }
+
+    fun openAppInfoSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.fromParts("package", appContext.packageName, null)
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            appContext.startActivity(intent)
+        } catch (_: Exception) {
+            appContext.startActivity(
+                Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    fun openBackgroundPermissionSettings() {
+        // Try Xiaomi/MIUI/HyperOS permission editor first (Background pop-up / Autostart), else App Info
+        val miuiIntent = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+            setClassName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.permissions.PermissionsEditorActivity"
+            )
+            putExtra("extra_pkgname", appContext.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            appContext.startActivity(miuiIntent)
+        } catch (_: Exception) {
+            openAppInfoSettings()
+        }
+    }
+
     fun openNotificationListenerSettings() {
         val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

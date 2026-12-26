@@ -21,6 +21,7 @@ class BroPreferences(private val context: Context) {
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
         val LANGUAGE_MODE = stringPreferencesKey("language_mode")
         val SIMULATE_LOCK_GUARD = booleanPreferencesKey("simulate_lock_guard")
+        val HANDS_FREE_WAKE_ENABLED = booleanPreferencesKey("hands_free_wake_enabled")
     }
 
     val preferencesFlow: Flow<BroPreferencesState> = context.broDataStore.data.map { prefs ->
@@ -32,7 +33,8 @@ class BroPreferences(private val context: Context) {
             geminiVoiceName = prefs[Keys.GEMINI_VOICE_NAME] ?: "Puck",
             speechRate = (prefs[Keys.SPEECH_RATE] ?: 1.05f).coerceIn(0.75f, 1.5f),
             languageMode = lang,
-            simulateLockGuard = prefs[Keys.SIMULATE_LOCK_GUARD] ?: false
+            simulateLockGuard = prefs[Keys.SIMULATE_LOCK_GUARD] ?: false,
+            handsFreeWakeEnabled = prefs[Keys.HANDS_FREE_WAKE_ENABLED] ?: true
         )
     }
 
@@ -58,5 +60,9 @@ class BroPreferences(private val context: Context) {
 
     suspend fun setSimulateLockGuard(enabled: Boolean) {
         context.broDataStore.edit { it[Keys.SIMULATE_LOCK_GUARD] = enabled }
+    }
+
+    suspend fun setHandsFreeWakeEnabled(enabled: Boolean) {
+        context.broDataStore.edit { it[Keys.HANDS_FREE_WAKE_ENABLED] = enabled }
     }
 }

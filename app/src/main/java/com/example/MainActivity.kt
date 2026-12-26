@@ -34,9 +34,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -46,6 +48,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.appcheck.configureAppCheck
+import com.example.state.BroStateHub
 import com.example.ui.BroTab
 import com.example.ui.BroViewModel
 import com.example.ui.screens.HistoryScreen
@@ -92,15 +95,35 @@ fun BroAppRoot(vm: BroViewModel = viewModel()) {
     val simulatedLock by vm.simulatedLockEnabled.collectAsStateWithLifecycle()
     val selectedTab by vm.selectedTab.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                vm.refreshEnvironment()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    BroStateHub.isAppForeground = true
+                    vm.refreshEnvironment()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    BroStateHub.isAppForeground = false
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            BroStateHub.isAppForeground = false
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(context) {
+        BroStateHub.launchEvents.collect { intent ->
+            try {
+                context.startActivity(intent)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     // Back gesture returns from secondary tabs to Home
@@ -224,8 +247,10 @@ fun BroAppRoot(vm: BroViewModel = viewModel()) {
                 when (selectedTab) {
                     BroTab.HOME -> HomeScreen(
                         runtime = runtime,
+                        handsFreeEnabled = prefs.handsFreeWakeEnabled,
                         simulatedLock = simulatedLock,
                         onToggleService = startOrStopBro,
+                        onToggleHandsFree = { vm.setHandsFreeWakeEnabled(it) },
                         onOrbClick = {
                             if (runtime.mode == com.example.data.BroMode.SPEAKING) {
                                 vm.stopSpeaking()
@@ -256,9 +281,12 @@ fun BroAppRoot(vm: BroViewModel = viewModel()) {
                         onRequestCall = { callLauncher.launch(Manifest.permission.CALL_PHONE) },
                         onRequestContacts = { contactsLauncher.launch(Manifest.permission.READ_CONTACTS) },
                         onOpenNotificationListener = { vm.openNotificationListenerSettings() },
+                        onOpenAppInfo = { vm.openAppInfoSettings() },
+                        onOpenBackgroundPermissions = { vm.openBackgroundPermissionSettings() },
                         onOpenNetworkSettings = { vm.openNetworkSettings() },
                         onToggleTts = { vm.setTtsEnabled(it) },
                         onToggleNaturalVoice = { vm.setNaturalVoiceEnabled(it) },
+                        onToggleHandsFree = { vm.setHandsFreeWakeEnabled(it) },
                         onSelectGeminiVoice = { vm.setGeminiVoiceName(it) },
                         onSpeechRateChange = { vm.setSpeechRate(it) },
                         onSelectLanguage = { vm.setLanguageMode(it) },

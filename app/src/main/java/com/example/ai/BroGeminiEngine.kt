@@ -113,12 +113,13 @@ class BroGeminiEngine(private val actionExecutor: BroActionExecutor) {
                 listOf(
                     FunctionDeclaration(
                         name = "make_call",
-                        description = "Place a phone call to a contact name or phone number. Allowed even when phone is locked.",
+                        description = "Place a phone call to a contact name or phone number. Allowed even when phone is locked. If the user speaks a Hindi/Bhojpuri name (e.g. मम्मी, पापा, राहुल), also fill english_name with its English/Latin spelling (e.g. Mummy, Mom, Papa, Rahul).",
                         parameters = mapOf(
-                            "contact_name" to Schema.string("Contact name to search in phone contacts"),
+                            "contact_name" to Schema.string("Contact name exactly as spoken"),
+                            "english_name" to Schema.string("English/Latin transliteration or common alias (e.g. Mummy, Mom, Papa, Rahul)"),
                             "phone_number" to Schema.string("Direct phone number digits if spoken")
                         ),
-                        optionalParameters = listOf("contact_name", "phone_number")
+                        optionalParameters = listOf("contact_name", "english_name", "phone_number")
                     ),
                     FunctionDeclaration(
                         name = "read_notifications",
@@ -147,10 +148,12 @@ class BroGeminiEngine(private val actionExecutor: BroActionExecutor) {
                     ),
                     FunctionDeclaration(
                         name = "open_app",
-                        description = "Launch an installed Android app by name. Blocked when phone is locked.",
+                        description = "Launch an installed Android app by name. Blocked when phone is locked. Always fill english_name with the standard English app name (e.g. WhatsApp, Camera, Chrome, Maps, Gallery, Settings, Calculator, Clock, Phone, Play Store).",
                         parameters = mapOf(
-                            "app_name" to Schema.string("App name such as Camera, Chrome, Maps, WhatsApp")
-                        )
+                            "app_name" to Schema.string("App name as spoken by the user"),
+                            "english_name" to Schema.string("Standard English app name (e.g. WhatsApp, Chrome, Camera, Gallery, Settings)")
+                        ),
+                        optionalParameters = listOf("english_name")
                     ),
                     FunctionDeclaration(
                         name = "set_alarm",
@@ -244,7 +247,7 @@ class BroGeminiEngine(private val actionExecutor: BroActionExecutor) {
 
         return try {
             val result = runWithFallback { model ->
-                executeAgentTurn(model, contextualPrompt, onPartialText, onActionExecuted)
+                executeAgentTurn(model, contextualPrompt, detectedLang, onPartialText, onActionExecuted)
             }
             val cleanReply = result.first.replace("**", "").replace("*", "").trim()
             val finalLang = detectLanguageTag(cleanReply.ifBlank { userText }, languageMode)
@@ -273,7 +276,7 @@ class BroGeminiEngine(private val actionExecutor: BroActionExecutor) {
             val detail = e.localizedMessage.orEmpty()
             val userMsg = when {
                 detail.contains("403") || detail.contains("app check", ignoreCase = true) ->
-                    "App Check error (403): Firebase attestation failed. $detail"
+                    "App Check error (403): Firebase ने इस APK की जांच रोकी है। Firebase Console में App Check debug token जोड़ें या enforcement चेक करें।"
                 detectedLang == "भोजपुरी" ->
                     "भाई, कुछ दिक्कत आ गइल: ${detail.ifBlank { "फिर से कोशिश करऽ।" }}"
                 detectedLang == "English" ->
@@ -288,57 +291,71 @@ class BroGeminiEngine(private val actionExecutor: BroActionExecutor) {
     private suspend fun executeAgentTurn(
         model: GenerativeModel,
         prompt: String,
+        detectedLang: String,
         onPartialText: (String) -> Unit,
         onActionExecuted: (ActionBadge) -> Unit
     ): Pair<String, ActionBadge?> {
         val chat = model.startChat(history = conversationHistory.toList())
-        val firstBuffer = StringBuilder()
-        val capturedCalls = mutableListOf<FunctionCallPart>()
-
-        // Stream immediately for minimal Time-To-First-Token
-        chat.sendMessageStream(prompt).collect { chunk ->
-            val delta = chunk.text
-            if (!delta.isNullOrEmpty()) {
-                firstBuffer.append(delta)
-                onPartialText(firstBuffer.toString())
-            }
-            val calls = chunk.functionCalls
-            if (calls.isNotEmpty()) {
-                capturedCalls.addAll(calls)
-            }
-        }
-
+        var response = chat.sendMessage(prompt)
         var lastBadge: ActionBadge? = null
-        if (capturedCalls.isNotEmpty()) {
-            val responseParts = mutableListOf<FunctionResponsePart>()
-            for (call: FunctionCallPart in capturedCalls) {
-                val stringArgs = call.args.mapValues { (_, element) ->
-                    element.jsonPrimitive.contentOrNull ?: element.toString()
+        var lastStatusNote = ""
+
+        // Up to 3 tool-execution rounds using role="user" and matching call.id
+        // (verified directly against firebase-ai-18.1.0 Chat.kt bytecode).
+        repeat(3) {
+            val calls = response.functionCalls
+            if (calls.isEmpty()) {
+                val replyText = response.text.orEmpty().trim()
+                if (replyText.isNotBlank()) {
+                    onPartialText(replyText)
+                    return replyText to lastBadge
                 }
+                return lastStatusNote.ifBlank { fallbackAck(detectedLang) } to lastBadge
+            }
+
+            val responseParts = mutableListOf<FunctionResponsePart>()
+            for (call: FunctionCallPart in calls) {
+                val stringArgs = call.args.mapValues { (_, element) ->
+                    try {
+                        element.jsonPrimitive.contentOrNull ?: element.toString().trim('"')
+                    } catch (_: Exception) {
+                        element.toString().trim('"')
+                    }
+                }
+                Log.d(TAG, "Executing tool ${call.name} args=$stringArgs")
+                onPartialText(toolProgressText(call.name, detectedLang))
                 val execResult = actionExecutor.executeTool(call.name, stringArgs)
                 lastBadge = execResult.badge
+                lastStatusNote = execResult.payload["reason"]
+                    ?: execResult.payload["instruction_hi"]
+                    ?: execResult.badge.label
                 onActionExecuted(execResult.badge)
                 val jsonPayload = buildJsonObject {
                     execResult.payload.forEach { (k, v) -> put(k, JsonPrimitive(v)) }
                 }
-                responseParts.add(FunctionResponsePart(call.name, jsonPayload))
+                responseParts.add(FunctionResponsePart(call.name, jsonPayload, call.id))
             }
 
-            val followUpContent = content("function") {
+            val followUpContent = content("user") {
                 responseParts.forEach { part(it) }
             }
-            val buffer = StringBuilder()
-            chat.sendMessageStream(followUpContent).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                    onPartialText(buffer.toString())
-                }
-            }
-            return buffer.toString() to lastBadge
+            response = chat.sendMessage(followUpContent)
         }
 
-        return firstBuffer.toString() to null
+        val finalText = response.text.orEmpty().trim()
+        if (finalText.isNotBlank()) onPartialText(finalText)
+        return finalText.ifBlank { lastStatusNote.ifBlank { fallbackAck(detectedLang) } } to lastBadge
+    }
+
+    private fun toolProgressText(toolName: String, lang: String): String = when (toolName) {
+        "make_call" -> if (lang == "English") "Placing call…" else "कॉल लगा रहा हूँ…"
+        "open_youtube" -> if (lang == "English") "Opening YouTube…" else "YouTube खोल रहा हूँ…"
+        "open_app" -> if (lang == "English") "Opening app…" else "ऐप खोल रहा हूँ…"
+        "read_notifications" -> if (lang == "English") "Checking messages…" else "मैसेज चेक कर रहा हूँ…"
+        "reply_notification" -> if (lang == "English") "Sending reply…" else "रिप्लाई भेज रहा हूँ…"
+        "set_alarm" -> if (lang == "English") "Setting alarm…" else "अलार्म लगा रहा हूँ…"
+        "open_settings" -> if (lang == "English") "Opening settings…" else "सेटिंग्स खोल रहा हूँ…"
+        else -> if (lang == "English") "Checking…" else "कर रहा हूँ…"
     }
 
     private suspend fun <T> runWithFallback(block: suspend (GenerativeModel) -> T): T {

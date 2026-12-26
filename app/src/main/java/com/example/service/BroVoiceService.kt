@@ -26,7 +26,9 @@ import com.example.data.BroPreferencesState
 import com.example.state.BroStateHub
 import com.example.system.BroActionExecutor
 import com.example.voice.BroSpeechManager
+import com.example.voice.BroWakeVadListener
 import com.example.voice.ListenMode
+import com.example.data.WAKE_PHRASES
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -87,16 +89,20 @@ class BroVoiceService : Service() {
     private lateinit var geminiEngine: BroGeminiEngine
     private lateinit var geminiTts: BroGeminiTts
     private lateinit var speechManager: BroSpeechManager
+    private lateinit var wakeVadListener: BroWakeVadListener
     private lateinit var preferences: BroPreferences
 
     private var currentPrefs = BroPreferencesState()
     private var isForegroundActive = false
     private var wakeRestartPending = false
+    private var isCapturingFromTap = false
+    private var isCommandCaptureActive = false
     private var consecutiveServerErrors = 0
     private var pauseAutoWakeAfterError = false
     private var lastSpokenErrorCode: Int? = null
     private var activeTtsJob: Job? = null
     private var activeCommandJob: Job? = null
+    private var wakeRestartJob: Job? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -133,9 +139,11 @@ class BroVoiceService : Service() {
             onCommandResult = { spoken ->
                 consecutiveServerErrors = 0
                 lastSpokenErrorCode = null
-                handleUserCommand(spoken)
+                isCommandCaptureActive = false
+                handleRecognizedSpeech(spoken)
             },
             onSpeechError = { code, recoverable, msg ->
+                isCommandCaptureActive = false
                 handleSpeechError(code, recoverable, msg)
             },
             onTtsStart = {
@@ -143,13 +151,36 @@ class BroVoiceService : Service() {
             },
             onTtsDone = {
                 if (pauseAutoWakeAfterError) {
-                    // Do NOT restart SpeechRecognizer right after speaking an error (prevents infinite error-11 loop!)
                     pauseAutoWakeAfterError = false
                     BroStateHub.updateRuntime { it.copy(mode = BroMode.ERROR) }
                 } else if (isForegroundActive) {
-                    scheduleWakeListening(700L)
+                    scheduleWakeListening(750L)
                 } else {
                     BroStateHub.setMode(BroMode.OFF)
+                }
+            }
+        )
+
+        wakeVadListener = BroWakeVadListener(
+            onAudioLevel = { level ->
+                if (!isCommandCaptureActive) {
+                    BroStateHub.updateRuntime { it.copy(audioLevel = level) }
+                }
+            },
+            onSpeechDetected = {
+                if (!isForegroundActive || !currentPrefs.handsFreeWakeEnabled) return@BroWakeVadListener
+                if (isCommandCaptureActive || activeCommandJob?.isActive == true || activeTtsJob?.isActive == true) {
+                    return@BroWakeVadListener
+                }
+                startCommandCapture(fromTap = false)
+            },
+            onFatalError = { message ->
+                Log.w(TAG, "Silent VAD stopped: $message")
+                BroStateHub.updateRuntime {
+                    it.copy(
+                        mode = BroMode.OFF,
+                        statusNote = message
+                    )
                 }
             }
         )
@@ -171,7 +202,7 @@ class BroVoiceService : Service() {
                 pauseAutoWakeAfterError = false
                 lastSpokenErrorCode = null
                 ensureForeground()
-                startCommandCapture()
+                startCommandCapture(fromTap = true)
             }
             ACTION_SEND_TEXT -> {
                 val text = intent.getStringExtra(EXTRA_TEXT).orEmpty().trim()
@@ -224,10 +255,15 @@ class BroVoiceService : Service() {
     private fun shutdownService() {
         isForegroundActive = false
         pauseAutoWakeAfterError = false
+        isCommandCaptureActive = false
+        isCapturingFromTap = false
         consecutiveServerErrors = 0
         lastSpokenErrorCode = null
+        wakeRestartJob?.cancel()
+        wakeRestartPending = false
         activeCommandJob?.cancel()
         stopAllSpeaking()
+        wakeVadListener.stop()
         speechManager.stopListening()
         BroStateHub.updateRuntime {
             it.copy(
@@ -241,9 +277,28 @@ class BroVoiceService : Service() {
         stopSelf()
     }
 
+    private fun handleRecognizedSpeech(spoken: String) {
+        val cleaned = spoken.trim()
+        if (cleaned.isBlank()) {
+            scheduleWakeListening(1_200L)
+            return
+        }
+        val lower = cleaned.lowercase(java.util.Locale.ROOT)
+        for (phrase in WAKE_PHRASES) {
+            val idx = lower.indexOf(phrase)
+            if (idx >= 0) {
+                val trailing = cleaned.substring((idx + phrase.length).coerceAtMost(cleaned.length)).trim()
+                handleWakeWord(trailing)
+                return
+            }
+        }
+        // Directly execute spoken command (whether from Tap or Hands-Free VAD!)
+        handleUserCommand(cleaned)
+    }
+
     private fun handleWakeWord(trailingCommand: String) {
         syncDeviceStatus()
-        if (trailingCommand.length >= 3) {
+        if (trailingCommand.length >= 2) {
             handleUserCommand(trailingCommand)
         } else {
             val greet = when (currentPrefs.languageMode) {
@@ -253,26 +308,35 @@ class BroVoiceService : Service() {
             }
             BroStateHub.updateRuntime { it.copy(heardTranscript = "Hey Bro") }
             BroStateHub.setMode(BroMode.COMMAND_LISTENING, greet)
-            startCommandCapture()
+            startCommandCapture(fromTap = true)
         }
     }
 
-    private fun startCommandCapture() {
+    private fun startCommandCapture(fromTap: Boolean) {
         if (!actionExecutor.checkPermissions().hasRecordAudio) {
             val msg = "भाई, माइक की Permission नहीं है। Setup में जाकर Allow करो।"
             BroStateHub.updateRuntime { it.copy(mode = BroMode.ERROR, errorMessage = msg) }
             return
         }
+        wakeRestartJob?.cancel()
+        wakeRestartPending = false
+        wakeVadListener.stop()
         activeCommandJob?.cancel()
         stopAllSpeaking()
         pauseAutoWakeAfterError = false
+        isCapturingFromTap = fromTap
+        isCommandCaptureActive = true
         BroStateHub.updateRuntime { it.copy(heardTranscript = "", errorMessage = null) }
         BroStateHub.setMode(BroMode.COMMAND_LISTENING, getString(R.string.state_command_listening))
         speechManager.startListening(ListenMode.COMMAND, currentPrefs.languageMode)
     }
 
     private fun handleUserCommand(userText: String) {
+        wakeRestartJob?.cancel()
+        wakeRestartPending = false
+        wakeVadListener.stop()
         speechManager.stopListening()
+        isCommandCaptureActive = false
         stopAllSpeaking()
         activeCommandJob?.cancel()
         syncDeviceStatus()
@@ -367,14 +431,34 @@ class BroVoiceService : Service() {
 
     private fun handleSpeechError(errorCode: Int, recoverable: Boolean, message: String) {
         if (!isForegroundActive) return
+        val wasTap = isCapturingFromTap
+        isCapturingFromTap = false
 
-        // Handle server disconnects (11), rate limits (10), and locale fallbacks (12/13) quietly with backoff
-        if (errorCode == 11 || errorCode == 10 || errorCode == 12 || errorCode == 13) {
+        // Quietly return to silent AudioRecord VAD on normal silence / no-match
+        if (errorCode == android.speech.SpeechRecognizer.ERROR_NO_MATCH ||
+            errorCode == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+        ) {
+            if (wasTap) {
+                BroStateHub.updateRuntime {
+                    it.copy(
+                        mode = if (currentPrefs.handsFreeWakeEnabled) BroMode.WAKE_LISTENING else BroMode.OFF,
+                        statusNote = "कुछ सुनाई नहीं दिया — Mic दबाकर दोबारा बोलो।"
+                    )
+                }
+            }
+            scheduleWakeListening(1_200L)
+            return
+        }
+
+        // Handle server disconnects (11), rate limits (10), busy (8), and locale fallbacks (12/13) quietly
+        if (errorCode == 11 || errorCode == 10 || errorCode == 12 || errorCode == 13 ||
+            errorCode == android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+        ) {
             consecutiveServerErrors++
             Log.w(TAG, "SpeechRecognizer error=$errorCode (count=$consecutiveServerErrors): $message")
             if (consecutiveServerErrors >= 3) {
                 val pauseMsg = if (errorCode == 11) {
-                    "इस फ़ोन/एम्युलेटर की वॉइस सर्विस अभी डिस्कनेक्ट है। Mic बटन टैप करके फिर आज़माओ या नीचे टाइप करो।"
+                    "इस फ़ोन की वॉइस सर्विस अभी डिस्कनेक्ट है। Mic बटन टैप करके फिर आज़माओ या नीचे टाइप करो।"
                 } else message
                 pauseAutoWakeAfterError = true
                 BroStateHub.updateRuntime {
@@ -384,27 +468,19 @@ class BroVoiceService : Service() {
                         statusNote = pauseMsg
                     )
                 }
-                // Speak once max, never loop endlessly!
                 if (currentPrefs.ttsEnabled && lastSpokenErrorCode != errorCode) {
                     lastSpokenErrorCode = errorCode
                     speechManager.speak(pauseMsg, "हिन्दी")
                 }
                 return
             }
-            val backoffMs = when (consecutiveServerErrors) {
-                1 -> 2_200L
-                else -> 4_500L
-            }
-            BroStateHub.updateRuntime {
-                it.copy(statusNote = message)
-            }
-            scheduleWakeListening(backoffMs)
+            BroStateHub.updateRuntime { it.copy(statusNote = message) }
+            scheduleWakeListening(2_200L)
             return
         }
 
         if (recoverable) {
-            // Normal silence / no-match: gently retry without spamming user or logs
-            scheduleWakeListening(1_100L)
+            scheduleWakeListening(1_500L)
         } else {
             pauseAutoWakeAfterError = true
             BroStateHub.updateRuntime {
@@ -422,7 +498,17 @@ class BroVoiceService : Service() {
     }
 
     private fun scheduleWakeListening(delayMs: Long) {
-        if (wakeRestartPending || !isForegroundActive) return
+        if (!isForegroundActive) return
+        wakeRestartJob?.cancel()
+
+        // Tap-to-Talk mode: keep mic completely idle until user taps the orb
+        if (!currentPrefs.handsFreeWakeEnabled) {
+            wakeRestartPending = false
+            wakeVadListener.stop()
+            BroStateHub.setMode(BroMode.OFF, getString(R.string.state_idle))
+            return
+        }
+
         if (!actionExecutor.checkPermissions().hasRecordAudio) {
             BroStateHub.updateRuntime {
                 it.copy(
@@ -432,13 +518,17 @@ class BroVoiceService : Service() {
             }
             return
         }
+
         wakeRestartPending = true
-        serviceScope.launch {
+        wakeRestartJob = serviceScope.launch {
             delay(delayMs)
             wakeRestartPending = false
-            if (isForegroundActive) {
+            if (isForegroundActive && currentPrefs.handsFreeWakeEnabled &&
+                !isCommandCaptureActive && activeCommandJob?.isActive != true &&
+                activeTtsJob?.isActive != true
+            ) {
                 BroStateHub.setMode(BroMode.WAKE_LISTENING, getString(R.string.state_wake_listening))
-                speechManager.startListening(ListenMode.WAKE_WORD, currentPrefs.languageMode)
+                wakeVadListener.start()
             }
         }
     }
@@ -446,9 +536,22 @@ class BroVoiceService : Service() {
     private fun observePreferences() {
         serviceScope.launch {
             preferences.preferencesFlow.collectLatest { prefs ->
+                val prevHandsFree = currentPrefs.handsFreeWakeEnabled
                 currentPrefs = prefs
                 speechManager.setSpeechRate(prefs.speechRate)
                 BroStateHub.setSimulatedLockEnabled(prefs.simulateLockGuard)
+                if (isForegroundActive && prevHandsFree != prefs.handsFreeWakeEnabled) {
+                    if (prefs.handsFreeWakeEnabled && !isCommandCaptureActive && activeTtsJob?.isActive != true) {
+                        scheduleWakeListening(350L)
+                    } else if (!prefs.handsFreeWakeEnabled) {
+                        wakeRestartJob?.cancel()
+                        wakeRestartPending = false
+                        wakeVadListener.stop()
+                        if (!isCommandCaptureActive && activeCommandJob?.isActive != true && activeTtsJob?.isActive != true) {
+                            BroStateHub.setMode(BroMode.OFF, getString(R.string.state_idle))
+                        }
+                    }
+                }
             }
         }
     }
@@ -539,8 +642,10 @@ class BroVoiceService : Service() {
             cm?.unregisterNetworkCallback(networkCallback)
         } catch (_: Exception) {
         }
+        wakeRestartJob?.cancel()
         activeTtsJob?.cancel()
         activeCommandJob?.cancel()
+        wakeVadListener.stop()
         geminiTts.stop()
         speechManager.release()
         serviceScope.cancel()
