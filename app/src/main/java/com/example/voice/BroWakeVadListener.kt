@@ -30,10 +30,10 @@ class BroWakeVadListener(
         private const val TAG = "BroWakeVadListener"
         private const val SAMPLE_RATE = 16_000
         private const val FRAME_SAMPLES = 320 // 20 ms @ 16kHz
-        private const val CONSECUTIVE_SPEECH_FRAMES_TO_TRIGGER = 10 // ~200 ms sustained speech
-        private const val WARMUP_FRAMES = 15 // ~300 ms to calibrate noise floor
-        private const val MIN_SPEECH_RMS = 0.042f
-        private const val NOISE_MULTIPLIER = 3.2f
+        private const val CONSECUTIVE_SPEECH_FRAMES_TO_TRIGGER = 5 // ~100 ms fast trigger
+        private const val WARMUP_FRAMES = 10 // ~200 ms quick calibration
+        private const val MIN_SPEECH_RMS = 0.016f
+        private const val NOISE_MULTIPLIER = 2.2f
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -74,7 +74,7 @@ class BroWakeVadListener(
                 record.startRecording()
 
                 val pcm = ShortArray(FRAME_SAMPLES)
-                var noiseFloor = 0.015f
+                var noiseFloor = 0.008f
                 var speechFrames = 0
                 var framesRead = 0
                 var lastUiUpdateMs = 0L
@@ -93,18 +93,17 @@ class BroWakeVadListener(
                     val rms = computeRms(pcm, read)
                     framesRead++
 
-                    // Smoothly normalize level for the orb breathing visual
+                    // Live visual pulse so user sees mic actually hearing their voice
                     val now = System.currentTimeMillis()
-                    if (now - lastUiUpdateMs >= 80L) {
+                    if (now - lastUiUpdateMs >= 70L) {
                         lastUiUpdateMs = now
-                        val visual = ((rms - noiseFloor) * 5.0f).coerceIn(0f, 0.7f)
+                        val visual = (rms * 14.0f).coerceIn(0f, 0.85f)
                         mainHandler.post {
                             if (running.get()) onAudioLevel(visual)
                         }
                     }
 
                     if (framesRead <= WARMUP_FRAMES) {
-                        // Establish initial room noise floor calmly
                         noiseFloor = if (framesRead == 1) rms else (noiseFloor * 0.7f + rms * 0.3f)
                         continue
                     }
@@ -125,9 +124,8 @@ class BroWakeVadListener(
                         }
                     } else {
                         if (speechFrames > 0) speechFrames = max(0, speechFrames - 1)
-                        // Adapt noise floor slowly toward quiet ambient levels
-                        val alpha = if (rms < noiseFloor) 0.12f else 0.02f
-                        noiseFloor = (noiseFloor * (1f - alpha) + rms * alpha).coerceIn(0.005f, 0.08f)
+                        val alpha = if (rms < noiseFloor) 0.15f else 0.015f
+                        noiseFloor = (noiseFloor * (1f - alpha) + rms * alpha).coerceIn(0.003f, 0.05f)
                     }
                 }
             } catch (e: SecurityException) {
@@ -183,9 +181,10 @@ class BroWakeVadListener(
 
     @SuppressLint("MissingPermission")
     private fun createAudioRecord(bufferBytes: Int): AudioRecord? {
+        // MIC gives fuller conversational gain on Xiaomi/HyperOS than VOICE_RECOGNITION
         val sources = listOf(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.MIC
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION
         )
         for (source in sources) {
             try {

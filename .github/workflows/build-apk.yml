@@ -56,6 +56,25 @@ jobs:
             fi
           fi
 
+      - name: Ensure Firebase google-services.json is present
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret"
+            elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret"
+            else
+              echo "::error::app/google-services.json is missing! Add it to the repo or set GitHub Actions secret GOOGLE_SERVICES_JSON before building."
+              exit 1
+            fi
+          fi
+          echo "Verified app/google-services.json exists ($(wc -c < app/google-services.json) bytes)"
+
       - name: Build Debug APK
         run: |
           if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
@@ -86,6 +105,11 @@ jobs:
             "$ALIGNED_APK"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$FINAL_APK"
           "$BUILD_TOOLS/aapt2" dump badging "$FINAL_APK" | head -n 10
+          "$BUILD_TOOLS/aapt2" dump resources "$FINAL_APK" | grep -q "string/google_app_id" || {
+            echo "::error::APK is missing string/google_app_id! Firebase will not initialize."
+            exit 1
+          }
+          echo "Verified Firebase google_app_id is bundled in $FINAL_APK"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

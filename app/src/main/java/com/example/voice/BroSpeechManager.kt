@@ -33,7 +33,8 @@ class BroSpeechManager(
     private val onCommandResult: (String) -> Unit,
     private val onSpeechError: (code: Int, isRecoverable: Boolean, message: String) -> Unit,
     private val onTtsStart: () -> Unit,
-    private val onTtsDone: () -> Unit
+    private val onTtsDone: () -> Unit,
+    private val onReadyForSpeech: () -> Unit = {}
 ) {
     companion object {
         private const val TAG = "BroSpeechManager"
@@ -209,7 +210,9 @@ class BroSpeechManager(
     }
 
     private fun buildListener() = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) = Unit
+        override fun onReadyForSpeech(params: Bundle?) {
+            onReadyForSpeech()
+        }
         override fun onBeginningOfSpeech() = Unit
 
         override fun onRmsChanged(rmsdB: Float) {

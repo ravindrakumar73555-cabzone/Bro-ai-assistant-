@@ -275,6 +275,8 @@ class BroGeminiEngine(private val actionExecutor: BroActionExecutor) {
             Log.e(TAG, "Bro Gemini call failed", e)
             val detail = e.localizedMessage.orEmpty()
             val userMsg = when {
+                detail.contains("FirebaseApp is not initialized", ignoreCase = true) ->
+                    "भाई, इस APK में Firebase config (google-services.json) नहीं जुड़ा है। GitHub Secrets में GOOGLE_SERVICES_JSON डालकर नया APK बनाओ।"
                 detail.contains("403") || detail.contains("app check", ignoreCase = true) ->
                     "App Check error (403): Firebase ने इस APK की जांच रोकी है। Firebase Console में App Check debug token जोड़ें या enforcement चेक करें।"
                 detectedLang == "भोजपुरी" ->

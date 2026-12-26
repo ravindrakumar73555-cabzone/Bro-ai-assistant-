@@ -28,7 +28,11 @@ import com.example.system.BroActionExecutor
 import com.example.voice.BroSpeechManager
 import com.example.voice.BroWakeVadListener
 import com.example.voice.ListenMode
+import com.example.appcheck.configureAppCheck
 import com.example.data.WAKE_PHRASES
+import com.google.firebase.FirebaseApp
+import android.media.AudioManager
+import android.media.ToneGenerator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -117,6 +121,9 @@ class BroVoiceService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        if (FirebaseApp.getApps(this).isEmpty()) {
+            configureAppCheck(this, null)
+        }
         actionExecutor = BroActionExecutor(this)
         geminiEngine = BroGeminiEngine(actionExecutor)
         geminiTts = BroGeminiTts()
@@ -157,6 +164,11 @@ class BroVoiceService : Service() {
                     scheduleWakeListening(750L)
                 } else {
                     BroStateHub.setMode(BroMode.OFF)
+                }
+            },
+            onReadyForSpeech = {
+                if (!isCapturingFromTap) {
+                    playSoftWakeBeep()
                 }
             }
         )
@@ -283,7 +295,11 @@ class BroVoiceService : Service() {
             scheduleWakeListening(1_200L)
             return
         }
-        val lower = cleaned.lowercase(java.util.Locale.ROOT)
+        val lower = cleaned.lowercase(java.util.Locale.ROOT).trim('.', '!', '?', ',')
+        if (lower == "bro" || lower == "ब्रो" || lower == "हे ब्रो" || lower == "हाय ब्रो") {
+            handleWakeWord("")
+            return
+        }
         for (phrase in WAKE_PHRASES) {
             val idx = lower.indexOf(phrase)
             if (idx >= 0) {
@@ -294,6 +310,21 @@ class BroVoiceService : Service() {
         }
         // Directly execute spoken command (whether from Tap or Hands-Free VAD!)
         handleUserCommand(cleaned)
+    }
+
+    private fun playSoftWakeBeep() {
+        try {
+            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 40)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 70)
+            serviceScope.launch {
+                delay(150L)
+                try {
+                    tone.release()
+                } catch (_: Exception) {
+                }
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun handleWakeWord(trailingCommand: String) {
